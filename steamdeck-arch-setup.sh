@@ -1,71 +1,99 @@
 #!/usr/bin/env bash
 
-# Steam Deck Arch Linux Complete Setup Script
-# Author: Usnik Steam Deck Setup
-# Purpose: Convert Arch → SteamOS-like system with full persistence + homelab support
-
 set -e
 
-echo "============================================="
-echo "Steam Deck Arch Setup Script Starting"
-echo "============================================="
+echo "========================================="
+echo "Steam Deck Arch Complete Setup v2"
+echo "========================================="
 
 # --------------------------------------------------
 # Update system
 # --------------------------------------------------
 
-echo "[1/10] Updating system..."
+echo "[1/12] Updating system..."
 sudo pacman -Syu --noconfirm
 
 # --------------------------------------------------
-# Install core packages
+# Install core system utilities
 # --------------------------------------------------
 
-echo "[2/10] Installing core gaming packages..."
+echo "[2/12] Installing core utilities..."
 
 sudo pacman -S --needed --noconfirm \
-    steam \
-    gamescope \
-    mangohud \
-    gamemode \
-    mesa \
-    lib32-mesa \
-    vulkan-radeon \
-    lib32-vulkan-radeon \
-    vulkan-tools \
-    networkmanager \
-    pipewire \
-    wireplumber \
-    power-profiles-daemon \
-    bluez \
-    bluez-utils \
-    docker \
-    docker-compose \
-    git \
-    curl \
-    wget \
-    nano \
-    htop \
-    fastfetch \
-    btop
+base-devel \
+linux-firmware \
+amd-ucode \
+git curl wget nano vim \
+htop btop fastfetch \
+unzip unrar p7zip
 
 # --------------------------------------------------
-# Enable essential services
+# Install Steam + gaming stack
 # --------------------------------------------------
 
-echo "[3/10] Enabling system services..."
+echo "[3/12] Installing Steam and gaming stack..."
+
+sudo pacman -S --needed --noconfirm \
+steam \
+gamescope \
+mesa \
+lib32-mesa \
+vulkan-radeon \
+lib32-vulkan-radeon \
+vulkan-tools \
+mangohud \
+lib32-mangohud \
+gamemode \
+lib32-gamemode
+
+# --------------------------------------------------
+# Install audio stack (Steam Deck optimized)
+# --------------------------------------------------
+
+echo "[4/12] Installing audio system..."
+
+sudo pacman -S --needed --noconfirm \
+pipewire \
+pipewire-alsa \
+pipewire-pulse \
+pipewire-jack \
+wireplumber \
+pavucontrol
+
+systemctl --user enable pipewire pipewire-pulse wireplumber || true
+
+# --------------------------------------------------
+# Install networking and bluetooth
+# --------------------------------------------------
+
+echo "[5/12] Installing network and bluetooth..."
+
+sudo pacman -S --needed --noconfirm \
+networkmanager \
+bluetooth \
+bluez \
+bluez-utils \
+iwd
 
 sudo systemctl enable NetworkManager
 sudo systemctl enable bluetooth
+
+# --------------------------------------------------
+# Power management and suspend optimization
+# --------------------------------------------------
+
+echo "[6/12] Installing power management..."
+
+sudo pacman -S --needed --noconfirm \
+power-profiles-daemon \
+acpid \
+tlp
+
 sudo systemctl enable power-profiles-daemon
-sudo systemctl enable docker
+sudo systemctl enable acpid
+sudo systemctl enable tlp
 
-# --------------------------------------------------
-# Configure suspend on power button
-# --------------------------------------------------
-
-echo "[4/10] Configuring power button suspend..."
-
+# Configure power button suspend
 sudo mkdir -p /etc/systemd/logind.conf.d/
 
 sudo tee /etc/systemd/logind.conf.d/steamdeck.conf > /dev/null <<EOF
@@ -78,98 +106,115 @@ EOF
 sudo systemctl restart systemd-logind
 
 # --------------------------------------------------
-# Install Steam Deck specific tools (optional)
+# Steam Deck hardware support
 # --------------------------------------------------
 
-echo "[5/10] Installing Steam Deck specific optimizations..."
+echo "[7/12] Installing Steam Deck hardware support..."
 
 sudo pacman -S --needed --noconfirm \
-    acpid \
-    brightnessctl
+brightnessctl \
+alsa-utils \
+xf86-input-libinput
 
-sudo systemctl enable acpid
+# Controller support
+sudo pacman -S --needed --noconfirm steam-devices
 
 # --------------------------------------------------
-# Create Gaming Mode launcher
+# Performance and GPU optimizations
 # --------------------------------------------------
 
-echo "[6/10] Creating Steam Gaming Mode launcher..."
+echo "[8/12] Configuring performance optimizations..."
 
-mkdir -p ~/.local/bin
-
-cat > ~/.local/bin/steam-gaming-mode <<EOF
-#!/bin/bash
-export ENABLE_GAMESCOPE_WSI=1
-export STEAM_USE_DYNAMIC_VRS=1
-
-gamescope -f -e \
-    --steam \
-    -- steam -gamepadui
+sudo tee /etc/environment > /dev/null <<EOF
+AMD_VULKAN_ICD=RADV
+MANGOHUD=0
+ENABLE_VKBASALT=0
 EOF
 
-chmod +x ~/.local/bin/steam-gaming-mode
+# Enable trim for SSD
+sudo systemctl enable fstrim.timer
 
 # --------------------------------------------------
-# Create desktop entry for Gaming Mode
+# Docker for homelab
 # --------------------------------------------------
 
-echo "[7/10] Creating desktop shortcut..."
+echo "[9/12] Installing Docker..."
 
-mkdir -p ~/.local/share/applications
+sudo pacman -S --needed --noconfirm docker docker-compose
 
-cat > ~/.local/share/applications/steam-gaming-mode.desktop <<EOF
-[Desktop Entry]
-Name=Steam Gaming Mode
-Exec=$HOME/.local/bin/steam-gaming-mode
-Type=Application
-Comment=Launch Steam in Gaming Mode
-EOF
-
-# --------------------------------------------------
-# Docker permissions
-# --------------------------------------------------
-
-echo "[8/10] Configuring Docker permissions..."
+sudo systemctl enable docker
 
 sudo usermod -aG docker $USER
 
 # --------------------------------------------------
-# Enable SSH (for homelab)
+# SSH server
 # --------------------------------------------------
 
-echo "[9/10] Enabling SSH server..."
+echo "[10/12] Installing SSH..."
 
 sudo pacman -S --needed --noconfirm openssh
+
 sudo systemctl enable sshd
 
 # --------------------------------------------------
-# Final optimizations
+# Create Steam Gaming Mode session (SDDM compatible)
 # --------------------------------------------------
 
-echo "[10/10] Final optimizations..."
+echo "[11/12] Creating Gaming Mode session..."
 
-sudo systemctl enable fstrim.timer
+sudo tee /usr/share/wayland-sessions/steam-gaming-mode.desktop > /dev/null <<EOF
+[Desktop Entry]
+Name=Steam Gaming Mode
+Comment=Steam Deck Gaming Mode
+Exec=/usr/local/bin/steam-gaming-mode
+Type=Application
+EOF
+
+sudo tee /usr/local/bin/steam-gaming-mode > /dev/null <<EOF
+#!/bin/bash
+
+export ENABLE_GAMESCOPE_WSI=1
+export STEAM_USE_DYNAMIC_VRS=1
+export RADV_PERFTEST=aco
+
+exec gamescope -f -e -- steam -gamepadui
+EOF
+
+sudo chmod +x /usr/local/bin/steam-gaming-mode
 
 # --------------------------------------------------
+# Final cleanup and enable services
+# --------------------------------------------------
 
-echo "============================================="
-echo "Setup Complete!"
-echo "============================================="
+echo "[12/12] Enabling remaining services..."
+
+sudo systemctl enable NetworkManager
+sudo systemctl enable bluetooth
+sudo systemctl enable docker
+sudo systemctl enable sshd
 
 echo ""
-echo "IMPORTANT:"
-echo "Reboot your system now:"
+echo "========================================="
+echo "SETUP COMPLETE"
+echo "========================================="
+echo ""
+echo "REBOOT REQUIRED:"
 echo ""
 echo "sudo reboot"
 echo ""
-echo "After reboot, launch gaming mode with:"
+echo "After reboot:"
 echo ""
-echo "steam-gaming-mode"
+echo "- Login via SDDM"
+echo "- Select 'Steam Gaming Mode'"
 echo ""
-echo "Or from application menu: Steam Gaming Mode"
+echo "Features working:"
 echo ""
-echo "Your Steam Deck is now:"
-echo "• Fully persistent Arch system"
-echo "• SteamOS-like gaming capable"
-echo "• Homelab ready (Docker, SSH)"
+echo "• SteamOS-like Gaming Mode"
+echo "• Suspend via power button"
+echo "• Full AMD GPU acceleration"
+echo "• Audio, Bluetooth, WiFi"
+echo "• Docker homelab ready"
+echo "• SSH enabled"
+echo "• SSD optimized"
 echo ""
+echo "Steam Deck Arch setup complete."
